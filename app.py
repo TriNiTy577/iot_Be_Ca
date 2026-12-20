@@ -71,7 +71,7 @@ history = deque(maxlen=120)
 sheet_queue = deque(maxlen=500)
 last_sheet_push_ts = 0.0
 last_signature = None
-cmd_seq = int(time.time()) % 50000
+cmd_seq = int(time.time()) % 20000
 
 # Hàng đợi chờ ACK trực tiếp để trả về ngay trong POST /api/cmd
 main_loop: Optional[asyncio.AbstractEventLoop] = None
@@ -363,7 +363,7 @@ async def send_cmd(
     with state_lock:
         if not state["mqtt_connected"] or mqtt_client is None:
             raise HTTPException(status_code=503, detail="Backend chưa kết nối MQTT Broker")
-        cmd_seq = (cmd_seq + 1) % 65000
+        cmd_seq = (cmd_seq % 30000) + 1
         seq = cmd_seq
         ev = asyncio.Event()
         pending_acks[seq] = ev
