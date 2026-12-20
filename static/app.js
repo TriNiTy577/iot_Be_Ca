@@ -170,4 +170,4 @@ el.spForm.addEventListener("submit", e => {
 });
 
 pollState();
-setInterval(pollState, 2000);
+setInterval(pollState, 1000);
