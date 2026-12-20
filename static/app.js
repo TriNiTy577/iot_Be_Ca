@@ -61,12 +61,36 @@ function setStatus(msg, cls = "") {
   el.cmdStatus.className = "status-msg " + cls;
 }
 
+function updateRelayBtn(btn, isOn, disabled = false) {
+  btn.classList.toggle("on", Boolean(isOn));
+  btn.querySelector(".relay-state").textContent = isOn ? "BẬT" : "TẮT";
+  btn.disabled = disabled;
+}
+
+function applyRelayAndModeUI(mod, r, isErr = false) {
+  const effectiveMod = mod || latestTel?.mod || "auto";
+  const isAuto = effectiveMod === "auto";
+  el.modeLabel.textContent = isAuto ? "AUTO" : "MANUAL";
+  el.btnAuto.classList.toggle("active", isAuto);
+  el.btnManual.classList.toggle("active", !isAuto);
+  if (latestTel) latestTel.mod = effectiveMod;
+
+  if (r) {
+    updateRelayBtn(el.btnLight, r[0] === 1, false);
+    updateRelayBtn(el.btnPump, r[1] === 1, false);
+    updateRelayBtn(el.btnHeat, r[2] === 1, isAuto || isErr);
+    if (latestTel) latestTel.r = r;
+  }
+}
+
 async function sendCmd(body) {
   const headers = { "Content-Type": "application/json" };
   if (authRequired && el.pinInput) {
     headers["X-API-Token"] = el.pinInput.value.trim();
   }
-  setStatus("Đang gửi lệnh xuống ESP32...");
+  setStatus("Đang gửi lệnh...");
+  const t0 = performance.now();
+
   try {
     const res = await fetch("/api/cmd", {
       method: "POST",
@@ -75,16 +99,22 @@ async function sendCmd(body) {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Lỗi gửi lệnh");
-    setStatus(`Đã gửi lệnh #${data.seq}, đang chờ ACK từ Uno...`, "ok");
+
+    const rttMs = Math.round(performance.now() - t0);
+    if (data.ok && data.ack) {
+      const ack = data.ack;
+      if (Number(ack.ok) === 1) {
+        applyRelayAndModeUI(ack.mod, ack.r, Number(latestTel?.err) === 1);
+        setStatus(`Uno đã thực thi #${data.seq} (${rttMs} ms)`, "ok");
+      } else {
+        setStatus(`Lệnh #${data.seq} lỗi: ${ack.err || "fail"}`, "err");
+      }
+    } else {
+      setStatus(`Lệnh #${data.seq} quá thời gian chờ ACK`, "err");
+    }
   } catch (err) {
     setStatus(err.message, "err");
   }
-}
-
-function updateRelayBtn(btn, isOn, disabled = false) {
-  btn.classList.toggle("on", Boolean(isOn));
-  btn.querySelector(".relay-state").textContent = isOn ? "BẬT" : "TẮT";
-  btn.disabled = disabled;
 }
 
 async function pollState() {
@@ -109,10 +139,7 @@ async function pollState() {
       el.tempValue.textContent = isErr ? "ERR!" : `${Number(tel.tmp).toFixed(1)} °C`;
       el.tempValue.classList.toggle("err", isErr);
 
-      const isAuto = tel.mod === "auto";
-      el.modeLabel.textContent = isAuto ? "AUTO" : "MANUAL";
-      el.btnAuto.classList.toggle("active", isAuto);
-      el.btnManual.classList.toggle("active", !isAuto);
+      applyRelayAndModeUI(tel.mod, tel.r || [0, 0, 0, 0], isErr);
 
       el.sensorLabel.textContent = isErr ? "Lỗi DS18B20" : "Bình thường";
       el.seqLabel.textContent = `#${tel.seq}`;
@@ -124,26 +151,12 @@ async function pollState() {
         el.spMax.value = Number(sp[1]).toFixed(1);
         spInitialized = true;
       }
-
-      const r = tel.r || [0, 0, 0, 0];
-      updateRelayBtn(el.btnLight, r[0] === 1, false);
-      updateRelayBtn(el.btnPump, r[1] === 1, false);
-      // Khi đang ở AUTO hoặc lỗi cảm biến, khóa nút bấm tay cho Sưởi
-      updateRelayBtn(el.btnHeat, r[2] === 1, isAuto || isErr);
     }
 
     const hist = (data.history || []).filter(p => Number(p.err) === 0 && p.tmp !== null);
     chart.data.labels = hist.map(p => p.t);
     chart.data.datasets[0].data = hist.map(p => p.tmp);
     chart.update();
-
-    if (data.last_ack && (Date.now() / 1000 - data.last_ack.recv_ts) < 6) {
-      const ok = Number(data.last_ack.ok) === 1;
-      setStatus(
-        ok ? `Uno đã thực thi #${data.last_ack.seq}` : `Lệnh #${data.last_ack.seq} lỗi: ${data.last_ack.err || "fail"}`,
-        ok ? "ok" : "err"
-      );
-    }
   } catch (err) {
     setBadge(el.badgeMqtt, false, "Mất kết nối server");
   }
@@ -170,4 +183,4 @@ el.spForm.addEventListener("submit", e => {
 });
 
 pollState();
-setInterval(pollState, 1000);
+setInterval(pollState, 1500);

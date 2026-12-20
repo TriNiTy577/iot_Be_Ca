@@ -73,6 +73,11 @@ last_sheet_push_ts = 0.0
 last_signature = None
 cmd_seq = int(time.time()) % 50000
 
+# Hàng đợi chờ ACK trực tiếp để trả về ngay trong POST /api/cmd
+main_loop: Optional[asyncio.AbstractEventLoop] = None
+pending_acks: dict[int, asyncio.Event] = {}
+ack_results: dict[int, dict] = {}
+
 mqtt_client: Optional[mqtt.Client] = None
 sheets_service = None
 sheet_header_checked = False
@@ -227,9 +232,20 @@ def on_message(client, userdata, msg):
         return
 
     if msg.topic == TOPIC_ACK:
+        seq = payload.get("seq")
         with state_lock:
             state["last_ack"] = {**payload, "recv_ts": now}
-        log.info("ACK seq=%s ok=%s", payload.get("seq"), payload.get("ok"))
+            # Cập nhật tức thì trạng thái relay/mode mới vào state
+            if state["telemetry"] is not None and "r" in payload:
+                state["telemetry"]["r"] = payload["r"]
+                if "mod" in payload:
+                    state["telemetry"]["mod"] = payload["mod"]
+            ev = pending_acks.get(seq)
+            if ev is not None:
+                ack_results[seq] = payload
+                if main_loop is not None:
+                    main_loop.call_soon_threadsafe(ev.set)
+        log.info("ACK seq=%s ok=%s", seq, payload.get("ok"))
         return
 
     if msg.topic == TOPIC_TEL:
@@ -266,7 +282,9 @@ def on_message(client, userdata, msg):
 # ================= KHỞI TẠO FASTAPI & MQTT =================
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global mqtt_client
+    global mqtt_client, main_loop
+    main_loop = asyncio.get_running_loop()
+
     client_id = f"aquarium-web-{DEVICE_ID}-{int(time.time()) % 10000}"
     mqtt_client = mqtt.Client(
         callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
@@ -347,21 +365,40 @@ async def send_cmd(
             raise HTTPException(status_code=503, detail="Backend chưa kết nối MQTT Broker")
         cmd_seq = (cmd_seq + 1) % 65000
         seq = cmd_seq
+        ev = asyncio.Event()
+        pending_acks[seq] = ev
 
     payload = {"t": "cmd", "seq": seq}
     if body.mod is not None:
         payload["mod"] = body.mod
     if body.r is not None:
         if any(v not in (-1, 0, 1) for v in body.r):
+            with state_lock:
+                pending_acks.pop(seq, None)
             raise HTTPException(status_code=400, detail="Giá trị relay chỉ được là -1, 0, 1")
         payload["r"] = body.r
     if body.sp is not None:
         if not (10.0 <= body.sp[0] < body.sp[1] <= 40.0):
+            with state_lock:
+                pending_acks.pop(seq, None)
             raise HTTPException(status_code=400, detail="Ngưỡng nhiệt độ không hợp lệ")
         payload["sp"] = [round(body.sp[0], 1), round(body.sp[1], 1)]
 
     info = mqtt_client.publish(TOPIC_CMD, json.dumps(payload, separators=(",", ":")), qos=1)
     if info.rc != mqtt.MQTT_ERR_SUCCESS:
+        with state_lock:
+            pending_acks.pop(seq, None)
         raise HTTPException(status_code=502, detail="Gửi lệnh MQTT thất bại")
 
-    return {"ok": True, "seq": seq, "payload": payload}
+    try:
+        # Chờ ACK từ Uno trả về trực tiếp (tối đa 2.5 giây)
+        await asyncio.wait_for(ev.wait(), timeout=2.5)
+        with state_lock:
+            ack = ack_results.pop(seq, None)
+            pending_acks.pop(seq, None)
+        return {"ok": True, "seq": seq, "ack": ack}
+    except asyncio.TimeoutError:
+        with state_lock:
+            pending_acks.pop(seq, None)
+            ack_results.pop(seq, None)
+        return {"ok": False, "seq": seq, "err": "timeout"}
