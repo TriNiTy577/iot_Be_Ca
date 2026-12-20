@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bể Cá Thông Minh — {{ device_id }}</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+</head>
+<body data-auth-required="{{ '1' if auth_required else '0' }}">
+  <div class="container">
+    <header class="topbar">
+      <div>
+        <h1>Bể Cá Cảnh Thông Minh</h1>
+        <p class="subtitle">Thiết bị: <strong>{{ device_id }}</strong></p>
+      </div>
+      <div class="badges">
+        <span id="badgeMqtt" class="badge offline">MQTT: Đang kết nối</span>
+        <span id="badgeEsp" class="badge offline">ESP32: Offline</span>
+        <span id="badgeUart" class="badge offline">UART: Offline</span>
+      </div>
+    </header>
+
+    <main class="grid">
+      <!-- Thẻ nhiệt độ -->
+      <section class="card temp-card">
+        <h2>Nhiệt độ nước (DS18B20)</h2>
+        <div class="temp-value" id="tempValue">--.- °C</div>
+        <div class="meta-row">
+          <span>Chế độ: <strong id="modeLabel">--</strong></span>
+          <span>Ngưỡng: <strong id="spLabel">-- / -- °C</strong></span>
+        </div>
+        <div class="meta-row">
+          <span>Cảm biến: <strong id="sensorLabel">Chờ dữ liệu</strong></span>
+          <span>Gói tin: <strong id="seqLabel">#-</strong></span>
+        </div>
+      </section>
+
+      <!-- Thẻ điều khiển -->
+      <section class="card">
+        <div class="card-head">
+          <h2>Điều khiển thiết bị</h2>
+          <div class="mode-switch">
+            <button id="btnAuto" class="btn-chip">AUTO</button>
+            <button id="btnManual" class="btn-chip">MANUAL</button>
+          </div>
+        </div>
+
+        {% if auth_required %}
+        <div class="pin-row">
+          <input id="pinInput" type="password" placeholder="Nhập mã PIN điều khiển..." />
+        </div>
+        {% endif %}
+
+        <div class="relay-grid">
+          <button id="btnLight" class="relay-btn" data-idx="0">
+            <span class="relay-name">Đèn (D6)</span>
+            <span class="relay-state">--</span>
+          </button>
+          <button id="btnPump" class="relay-btn" data-idx="1">
+            <span class="relay-name">Bơm lọc (D7)</span>
+            <span class="relay-state">--</span>
+          </button>
+          <button id="btnHeat" class="relay-btn" data-idx="2">
+            <span class="relay-name">Sưởi (D8)</span>
+            <span class="relay-state">--</span>
+          </button>
+        </div>
+
+        <form id="spForm" class="sp-form">
+          <label>Min (°C) <input id="spMin" type="number" step="0.5" min="10" max="39" value="25.0" /></label>
+          <label>Max (°C) <input id="spMax" type="number" step="0.5" min="11" max="40" value="27.0" /></label>
+          <button type="submit" class="btn-save">Lưu ngưỡng</button>
+        </form>
+
+        <div id="cmdStatus" class="status-msg">Sẵn sàng điều khiển</div>
+      </section>
+
+      <!-- Biểu đồ lịch sử ngắn -->
+      <section class="card span-2">
+        <div class="card-head">
+          <h2>Biểu đồ nhiệt độ gần đây</h2>
+          <span id="sheetsInfo" class="muted">Google Sheets: --</span>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="tempChart"></canvas>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
