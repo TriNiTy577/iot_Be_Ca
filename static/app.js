@@ -1,4 +1,5 @@
 const authRequired = document.body.dataset.authRequired === "1";
+const MAX_CHART_POINTS = 60;
 
 const el = {
   badgeMqtt: document.getElementById("badgeMqtt"),
@@ -27,49 +28,79 @@ let latestTel = null;
 let spInitialized = false;
 
 const chartCanvas = document.getElementById("tempChart");
-const chart =
-  chartCanvas && typeof Chart !== "undefined"
-    ? new Chart(chartCanvas, {
-        type: "line",
-        data: {
-          labels: [],
-          datasets: [
-            {
-              label: "Nhiệt độ (°C)",
-              data: [],
-              borderColor: "#38bdf8",
-              backgroundColor: "rgba(56, 189, 248, 0.14)",
-              borderWidth: 2,
-              fill: true,
-              tension: 0.25,
-              pointRadius: 2,
-            },
-          ],
+let chart = null;
+
+if (chartCanvas && typeof Chart !== "undefined") {
+  const ctx = chartCanvas.getContext("2d");
+
+  const areaGradient = ctx.createLinearGradient(0, 0, 0, 260);
+  areaGradient.addColorStop(0, "rgba(56, 189, 248, 0.28)");
+  areaGradient.addColorStop(1, "rgba(56, 189, 248, 0.0)");
+
+  chart = new Chart(ctx, {
+    type: "line",
+    data: {
+      labels: [],
+      datasets: [
+        {
+          label: "Nhiệt độ (°C)",
+          data: [],
+          borderColor: "#38bdf8",
+          backgroundColor: areaGradient,
+          borderWidth: 2,
+          fill: true,
+          tension: 0.3,
+          pointRadius: 0,
+          pointHoverRadius: 5,
+          pointHoverBackgroundColor: "#38bdf8",
+          pointHoverBorderColor: "#0f172a",
+          pointHoverBorderWidth: 2,
+          pointHitRadius: 12,
         },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          animation: false,
-          plugins: { legend: { display: false } },
-          scales: {
-            x: {
-              ticks: { color: "#93a4c3", maxTicksLimit: 8 },
-              grid: { color: "#1e293b" },
-            },
-            y: {
-              min: 0,
-              max: 50,
-              ticks: {
-                stepSize: 5,
-                color: "#93a4c3",
-                callback: (v) => `${v}°C`,
-              },
-              grid: { color: "#1e293b" },
-            },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      interaction: {
+        mode: "index",
+        intersect: false,
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: "rgba(15, 23, 42, 0.92)",
+          titleColor: "#93a4c3",
+          bodyColor: "#e2e8f0",
+          borderColor: "#334155",
+          borderWidth: 1,
+          padding: 10,
+          displayColors: false,
+          callbacks: {
+            label: (c) => `Nhiệt độ: ${c.parsed.y.toFixed(1)}°C`,
           },
         },
-      })
-    : null;
+      },
+      scales: {
+        x: {
+          ticks: { color: "#93a4c3", maxTicksLimit: 7 },
+          grid: { display: false },
+        },
+        y: {
+          min: 0,
+          max: 50,
+          ticks: {
+            stepSize: 10,
+            color: "#93a4c3",
+            callback: (v) => `${v}°C`,
+          },
+          grid: { color: "rgba(148, 163, 184, 0.12)" },
+        },
+      },
+    },
+  });
+}
 
 function setBadge(node, online, text) {
   node.textContent = text;
@@ -138,7 +169,7 @@ async function sendCmd(body) {
 }
 
 function updateChart(rawHistory) {
-  const hist = (rawHistory || []).filter((p) => {
+  const filtered = (rawHistory || []).filter((p) => {
     const tmp = Number(p.tmp);
     return (
       Number(p.err) === 0 &&
@@ -148,6 +179,8 @@ function updateChart(rawHistory) {
       tmp < 80
     );
   });
+
+  const hist = filtered.slice(-MAX_CHART_POINTS);
 
   if (chart) {
     chart.data.labels = hist.map((p) => p.t || p.time || "");
@@ -159,7 +192,7 @@ function updateChart(rawHistory) {
     if (hist.length > 0) {
       const last = hist[hist.length - 1];
       const lastLabel = last.t || last.time || "";
-      el.chartInfo.textContent = `${hist.length} điểm • Cập nhật: ${lastLabel}`;
+      el.chartInfo.textContent = `${hist.length} điểm gần nhất • Cập nhật: ${lastLabel}`;
     } else {
       el.chartInfo.textContent = "Chưa có dữ liệu nhiệt độ";
     }
