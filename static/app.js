@@ -30,18 +30,19 @@ const chartCanvas = document.getElementById("tempChart");
 const chart =
   chartCanvas && typeof Chart !== "undefined"
     ? new Chart(chartCanvas, {
-        type: "bar", // Đổi từ "line" sang "bar"
+        type: "line",
         data: {
           labels: [],
           datasets: [
             {
               label: "Nhiệt độ (°C)",
               data: [],
-              backgroundColor: "rgba(56, 189, 248, 0.75)",
               borderColor: "#38bdf8",
-              borderWidth: 1,
-              borderRadius: 4,
-              maxBarThickness: 28,
+              backgroundColor: "rgba(56, 189, 248, 0.14)",
+              borderWidth: 2,
+              fill: true,
+              tension: 0.25,
+              pointRadius: 2,
             },
           ],
         },
@@ -59,8 +60,8 @@ const chart =
               min: 0,
               max: 50,
               ticks: {
+                stepSize: 5,
                 color: "#93a4c3",
-                stepSize: 10, // Chia vạch 0, 10, 20, 30, 40, 50
                 callback: (v) => `${v}°C`,
               },
               grid: { color: "#1e293b" },
