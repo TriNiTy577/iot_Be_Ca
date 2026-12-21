@@ -80,15 +80,18 @@
       <section class="card span-2">
         <div class="card-head">
           <h2>Biểu đồ nhiệt độ gần đây</h2>
-          <span id="sheetsInfo" class="muted">Google Sheets: --</span>
+          <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+            <span id="chartInfo" class="muted">Đang tải...</span>
+            <span id="sheetsInfo" class="muted">Google Sheets: --</span>
+          </div>
         </div>
-        <div class="chart-wrap">
+        <div class="chart-wrap" style="position:relative; height:260px; width:100%;">
           <canvas id="tempChart"></canvas>
         </div>
       </section>
     </main>
   </div>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=2"></script>
 </body>
 </html>

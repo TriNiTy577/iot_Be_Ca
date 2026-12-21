@@ -19,37 +19,56 @@ const el = {
   spMax: document.getElementById("spMax"),
   pinInput: document.getElementById("pinInput"),
   cmdStatus: document.getElementById("cmdStatus"),
+  chartInfo: document.getElementById("chartInfo"),
   sheetsInfo: document.getElementById("sheetsInfo"),
 };
 
 let latestTel = null;
 let spInitialized = false;
 
-const chart = new Chart(document.getElementById("tempChart"), {
-  type: "line",
-  data: {
-    labels: [],
-    datasets: [{
-      label: "Nhiệt độ (°C)",
-      data: [],
-      borderColor: "#38bdf8",
-      backgroundColor: "rgba(56, 189, 248, 0.14)",
-      fill: true,
-      tension: 0.25,
-      pointRadius: 2,
-    }],
-  },
-  options: {
-    responsive: true,
-    maintainAspectRatio: false,
-    animation: false,
-    plugins: { legend: { display: false } },
-    scales: {
-      x: { ticks: { color: "#93a4c3", maxTicksLimit: 8 }, grid: { color: "#1e293b" } },
-      y: { ticks: { color: "#93a4c3" }, grid: { color: "#1e293b" } },
-    },
-  },
-});
+const chartCanvas = document.getElementById("tempChart");
+const chart =
+  chartCanvas && typeof Chart !== "undefined"
+    ? new Chart(chartCanvas, {
+        type: "line",
+        data: {
+          labels: [],
+          datasets: [
+            {
+              label: "Nhiệt độ (°C)",
+              data: [],
+              borderColor: "#38bdf8",
+              backgroundColor: "rgba(56, 189, 248, 0.14)",
+              borderWidth: 2,
+              fill: true,
+              tension: 0.25,
+              pointRadius: 2,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: {
+              ticks: { color: "#93a4c3", maxTicksLimit: 8 },
+              grid: { color: "#1e293b" },
+            },
+            y: {
+              suggestedMin: 20,
+              suggestedMax: 35,
+              ticks: {
+                color: "#93a4c3",
+                callback: (v) => `${v}°C`,
+              },
+              grid: { color: "#1e293b" },
+            },
+          },
+        },
+      })
+    : null;
 
 function setBadge(node, online, text) {
   node.textContent = text;
@@ -117,14 +136,55 @@ async function sendCmd(body) {
   }
 }
 
+function updateChart(rawHistory) {
+  const hist = (rawHistory || []).filter((p) => {
+    const tmp = Number(p.tmp);
+    return (
+      Number(p.err) === 0 &&
+      p.tmp !== null &&
+      Number.isFinite(tmp) &&
+      tmp > -10 &&
+      tmp < 80
+    );
+  });
+
+  if (chart) {
+    chart.data.labels = hist.map((p) => p.t || p.time || "");
+    chart.data.datasets[0].data = hist.map((p) => Number(Number(p.tmp).toFixed(1)));
+    chart.update("none");
+  }
+
+  if (el.chartInfo) {
+    if (hist.length > 0) {
+      const last = hist[hist.length - 1];
+      const lastLabel = last.t || last.time || "";
+      el.chartInfo.textContent = `${hist.length} điểm • Cập nhật: ${lastLabel}`;
+    } else {
+      el.chartInfo.textContent = "Chưa có dữ liệu nhiệt độ";
+    }
+  }
+}
+
 async function pollState() {
   try {
     const res = await fetch("/api/state");
     const data = await res.json();
 
-    setBadge(el.badgeMqtt, data.mqtt_connected, data.mqtt_connected ? "MQTT: Online" : "MQTT: Offline");
-    setBadge(el.badgeEsp, data.esp_online && data.esp_fresh, data.esp_online && data.esp_fresh ? "ESP32: Online" : "ESP32: Offline");
-    setBadge(el.badgeUart, data.uart_online && data.esp_fresh, data.uart_online && data.esp_fresh ? "UART: Online" : "UART: Offline");
+    setBadge(
+      el.badgeMqtt,
+      data.mqtt_connected,
+      data.mqtt_connected ? "MQTT: Online" : "MQTT: Offline"
+    );
+    setBadge(
+      el.badgeEsp,
+      data.esp_online && data.esp_fresh,
+      data.esp_online && data.esp_fresh ? "ESP32: Online" : "ESP32: Offline"
+    );
+    setBadge(
+      el.badgeUart,
+      data.uart_online && data.esp_fresh,
+      data.uart_online && data.esp_fresh ? "UART: Online" : "UART: Offline"
+    );
 
     if (data.sheets_enabled) {
       el.sheetsInfo.textContent = `Google Sheets: Bật (hàng đợi: ${data.sheets_queue_len})`;
@@ -153,10 +213,7 @@ async function pollState() {
       }
     }
 
-    const hist = (data.history || []).filter(p => Number(p.err) === 0 && p.tmp !== null);
-    chart.data.labels = hist.map(p => p.t);
-    chart.data.datasets[0].data = hist.map(p => p.tmp);
-    chart.update();
+    updateChart(data.history);
   } catch (err) {
     setBadge(el.badgeMqtt, false, "Mất kết nối server");
   }
@@ -165,7 +222,7 @@ async function pollState() {
 el.btnAuto.addEventListener("click", () => sendCmd({ mod: "auto" }));
 el.btnManual.addEventListener("click", () => sendCmd({ mod: "manual" }));
 
-[el.btnLight, el.btnPump, el.btnHeat].forEach(btn => {
+[el.btnLight, el.btnPump, el.btnHeat].forEach((btn) => {
   btn.addEventListener("click", () => {
     const idx = Number(btn.dataset.idx);
     const current = latestTel?.r?.[idx] ?? 0;
@@ -175,7 +232,7 @@ el.btnManual.addEventListener("click", () => sendCmd({ mod: "manual" }));
   });
 });
 
-el.spForm.addEventListener("submit", e => {
+el.spForm.addEventListener("submit", (e) => {
   e.preventDefault();
   const minVal = parseFloat(el.spMin.value);
   const maxVal = parseFloat(el.spMax.value);

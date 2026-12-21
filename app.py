@@ -11,7 +11,7 @@ from typing import List, Optional
 
 import paho.mqtt.client as mqtt
 from dotenv import load_dotenv
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -67,7 +67,7 @@ state = {
     "sheets_last_ok_ts": 0.0,
     "sheets_last_err": "",
 }
-history = deque(maxlen=120)
+history = deque(maxlen=200)
 sheet_queue = deque(maxlen=500)
 last_sheet_push_ts = 0.0
 last_signature = None
@@ -249,22 +249,40 @@ def on_message(client, userdata, msg):
         return
 
     if msg.topic == TOPIC_TEL:
+        err = int(payload.get("err", 0))
+        raw_tmp = payload.get("tmp")
+        valid_tmp = None
+        if err == 0 and raw_tmp is not None:
+            try:
+                tmp_val = float(raw_tmp)
+                if -10.0 < tmp_val < 80.0:
+                    valid_tmp = round(tmp_val, 1)
+            except (TypeError, ValueError):
+                valid_tmp = None
+
         sig = (
             payload.get("mod"),
             tuple(payload.get("r", [0, 0, 0, 0])),
-            payload.get("err", 0),
+            err,
         )
-        point = {
-            "t": datetime.now(VN_TZ).strftime("%H:%M:%S"),
-            "tmp": payload.get("tmp"),
-            "err": payload.get("err", 0),
-        }
+        time_str = datetime.now(VN_TZ).strftime("%H:%M:%S")
+        ts_val = int(payload.get("ts") or now)
+
         with state_lock:
             state["telemetry"] = payload
             state["last_tel_ts"] = now
             state["esp_online"] = True
             state["uart_online"] = True
-            history.append(point)
+
+            # Chỉ đưa nhiệt độ hợp lệ vào biểu đồ (loại bỏ -127.0 / err=1)
+            if valid_tmp is not None:
+                history.append({
+                    "t": time_str,
+                    "time": time_str,
+                    "ts": ts_val,
+                    "tmp": valid_tmp,
+                    "err": 0,
+                })
 
             if last_signature is None:
                 enqueue_sheet_row(payload, "boot")
@@ -349,6 +367,13 @@ async def get_state():
             "sheets_enabled": SHEETS_ENABLED,
             "sheets_queue_len": len(sheet_queue),
         }
+
+
+@app.get("/api/history")
+async def get_history(limit: int = Query(60, ge=5, le=200)):
+    with state_lock:
+        items = list(history)[-limit:]
+    return {"ok": True, "count": len(items), "items": items}
 
 
 @app.post("/api/cmd")
