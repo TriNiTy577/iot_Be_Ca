@@ -18,9 +18,9 @@ from pydantic import BaseModel, Field
 
 # ===== CẤU HÌNH =====
 load_dotenv()
-DEVICE_ID = os.getenv("DEVICE_ID", "tank01")
-MQTT_HOST = os.getenv("MQTT_HOST", "broker.emqx.io")
-MQTT_PORT = int(os.getenv("MQTT_PORT", "1883"))
+DEVICE_ID = os.getenv("DEVICE_ID")
+MQTT_HOST = os.getenv("MQTT_HOST")
+MQTT_PORT = int(os.getenv("MQTT_PORT"))
 MQTT_TLS = os.getenv("MQTT_TLS", "false").lower() == "true"
 MQTT_USER = os.getenv("MQTT_USER", "")
 MQTT_PASS = os.getenv("MQTT_PASS", "")
